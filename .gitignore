@@ -1,0 +1,46 @@
+# --- Secrets: NEVER commit these ---
+.env
+.env.*
+!.env.example
+secrets/
+client_secret*.json
+credentials*.json
+token*.json
+*.token
+*.pem
+*.key
+
+# --- Local data ---
+data/
+*.db
+*.sqlite
+*.sqlite3
+logs/
+*.log
+
+# --- Python ---
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+env/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+build/
+dist/
+
+# --- Editors / OS ---
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# --- Streamlit local secrets ---
+.streamlit/secrets.toml
+
+# Local channel config (copy of the example, may contain private URLs)
+config/channels.yaml

@@ -1,0 +1,101 @@
+# Comment templates per tone ("template_set" on each channel).
+#
+# Slots (filled from the actual video's title/description — never invented):
+#   {focus}   main concept found in the video title (e.g. "LLM agents", "Diwali")
+#   {aspect}  a second concept found in the description
+#   {question} a follow-up question from the channel's question bank below
+#
+# Rules enforced by code regardless of template text:
+#   * no URLs / self-promotion ("subscribe", "check out my channel")
+#   * no first-person experience claims ("when I visited", "I tried")
+#   * no numbers that do not appear in the video title/description
+#   * not too similar to any previous draft of the same channel
+#
+# A template listing `requires: [aspect]` is only used when an aspect was found.
+
+template_sets:
+  analytical:
+    templates:
+      - id: an-tradeoff
+        text: "The way this breaks down {focus} is useful. {question}"
+      - id: an-aspect-link
+        requires: [aspect]
+        text: "Good walkthrough of the link between {focus} and {aspect}. {question}"
+      - id: an-limits
+        text: "Clear explanation of {focus}. It would be interesting to see a follow-up on where its current limits are — {question_lower}"
+      - id: an-practical
+        requires: [aspect]
+        text: "The section on {aspect} adds useful context to the {focus} discussion. {question}"
+      - id: an-framing
+        text: "Appreciate that this treats {focus} as a set of trade-offs rather than hype. {question}"
+      - id: an-compare
+        requires: [aspect]
+        text: "Helpful framing of {focus} alongside {aspect}. {question}"
+    questions:
+      artificial intelligence:
+        - "How do you see evaluation and reliability being handled as {focus} moves into production?"
+        - "What do you think is the biggest open problem with {focus} right now?"
+        - "Do you think the cost of running {focus} will change which teams adopt it first?"
+      automation:
+        - "Where would you draw the line between what is worth automating and what should stay manual?"
+        - "How would you handle monitoring and failures once a {focus} setup is running unattended?"
+      software development:
+        - "How do you think this changes code review and testing practices?"
+        - "Would you recommend this approach for small teams, or does it pay off mostly at scale?"
+      technology trends:
+        - "Which part of this do you expect to matter most over the next couple of years?"
+      digital innovation:
+        - "What do you think separates the products that actually stick from the ones that fade?"
+      technology:
+        - "What trade-offs did you weigh most when looking at {focus}?"
+      _default:
+        - "What would you suggest as a good next topic to dig into after {focus}?"
+        - "What is the most common misconception you see about {focus}?"
+
+  cultural:
+    templates:
+      - id: cu-appreciation
+        text: "Thank you for presenting {focus} with such care and context. {question}"
+      - id: cu-aspect
+        requires: [aspect]
+        text: "Lovely to see {focus} explained together with {aspect}. {question}"
+      - id: cu-diversity
+        text: "It is wonderful how many regional variations surround {focus}. {question}"
+      - id: cu-heritage
+        requires: [aspect]
+        text: "The part about {aspect} adds a lot of depth to understanding {focus}. {question}"
+      - id: cu-respect
+        text: "A respectful and informative look at {focus}. {question}"
+      - id: cu-learning
+        text: "This is a helpful introduction to {focus} for anyone wanting to understand its significance. {question}"
+    questions:
+      indian festivals:
+        - "Are there regional ways of celebrating {focus} that you would like to cover in a future video?"
+        - "How have the traditions around {focus} changed from one generation to the next?"
+      indian heritage:
+        - "Are there efforts underway to preserve sites like this that viewers can learn more about?"
+        - "What do historians consider the most remarkable aspect of its architecture?"
+      indian history:
+        - "Which sources do historians rely on most for this period?"
+        - "How is this period remembered differently across regions?"
+      indian mythology:
+        - "Are there regional retellings of this story that differ from the version shown here?"
+        - "How has this story been interpreted in classical art and dance?"
+      indian traditions:
+        - "Does the meaning of {focus} differ between regions or communities?"
+        - "How is {focus} being passed on to younger generations today?"
+      indian culture:
+        - "Which other aspects of this would you like to explore in future videos?"
+      _default:
+        - "Would you consider a follow-up exploring the regional diversity of {focus}?"
+
+  default:
+    templates:
+      - id: df-thanks
+        text: "Clear and well-structured look at {focus}. {question}"
+      - id: df-aspect
+        requires: [aspect]
+        text: "Interesting connection between {focus} and {aspect}. {question}"
+    questions:
+      _default:
+        - "What would you recommend exploring next on {focus}?"

@@ -1,0 +1,115 @@
+# Sample multi-channel configuration.
+# Copy to config/channels.yaml (git-ignored) and run:  python -m ytga sync-channels
+#
+# Adding a new channel = adding a new entry here (or using the dashboard).
+# No code changes are needed. Secrets never go in this file: OAuth tokens are
+# stored per channel under secrets/tokens/ (or the OS keyring).
+
+channels:
+  - slug: beyond-your-screen
+    name: Beyond Your Screen
+    youtube_channel_id: ""          # e.g. UCxxxxxxxxxxxxxxxxxxxxxx (filled automatically after `python -m ytga auth`)
+    channel_url: https://www.youtube.com/@BeyondYourScreen
+    description: >
+      Explainers and analysis on technology, artificial intelligence, software
+      development, automation and the digital trends shaping how we work.
+    tone: analytical, informative, technology-oriented
+    tone_guidelines: >
+      Engage with the specific technical idea in the video. Ask a precise
+      question or add a careful, clearly-framed perspective. No hype, no
+      personal anecdotes, no unverifiable statistics.
+    template_set: analytical
+    allow_links: false              # only ever offered when a reviewer explicitly adds a resource URL
+    utm_campaign: bys-community
+    topics:
+      - technology
+      - artificial intelligence
+      - software development
+      - digital innovation
+      - technology trends
+      - automation
+    concepts:                       # related vocabulary used by the relevance engine (not just exact keywords)
+      technology: [tech, gadget, hardware, computing, semiconductor, chip, cloud, internet, device]
+      artificial intelligence: [AI agents, AI coding assistants, ai, machine learning, ml, deep learning, neural network, llm, large language model, generative ai, ChatGPT, Claude, Gemini, transformer, agent, agents, computer vision, nlp]
+      software development: [programming, coding, developer, Python, JavaScript, TypeScript, Rust, api, devops, software engineering, open source, GitHub, framework, backend, frontend, debugging]
+      digital innovation: [startup, innovation, digital transformation, SaaS, product, disruption, platform]
+      technology trends: [future, trend, trends, roadmap, 2026, 2027, emerging, prediction, outlook]
+      automation: [workflow automation, automate, automation, workflow, robotic process automation, rpa, no-code, low-code, scripting, pipeline, ci/cd, robots, robotics]
+    audience:
+      description: tech-curious professionals, developers and students
+      languages: [en]
+      signal_terms: [tutorial, explained, deep dive, analysis, guide, how it works, architecture, review, breakdown]
+    negative_keywords: [prank, giveaway, free money, crypto pump, hack account, asmr, gameplay, unboxing haul]
+    campaigns:
+      - name: AI & Automation Discovery
+        description: Recent explainers and discussions about AI tools and automation.
+        search_limit: 25
+        max_age_days: 120
+        relevance_language: en
+        keywords:
+          - AI agents explained
+          - workflow automation tutorial
+          - large language models how they work
+          - future of software development AI
+      - name: Developer Trends
+        description: Software development and technology trend discussions.
+        search_limit: 15
+        max_age_days: 180
+        relevance_language: en
+        keywords:
+          - technology trends 2026
+          - software engineering best practices
+          - digital transformation explained
+
+  - slug: culture-of-india
+    name: Culture of India
+    youtube_channel_id: ""
+    channel_url: https://www.youtube.com/@CultureOfIndia
+    description: >
+      Documentaries and explainers about Indian traditions, festivals,
+      heritage sites, history, mythology and the diversity of Indian culture.
+    tone: informative, respectful, culturally sensitive
+    tone_guidelines: >
+      Be respectful of every region, community and belief. Appreciate the
+      specific tradition discussed, acknowledge regional variation, and ask
+      open questions rather than asserting contested historical claims.
+      Never mock, compare religions, or make political statements.
+    template_set: cultural
+    allow_links: false
+    utm_campaign: coi-community
+    topics:
+      - indian traditions
+      - indian festivals
+      - indian heritage
+      - indian history
+      - indian mythology
+      - indian culture
+    concepts:
+      indian traditions: [tradition, traditions, ritual, rituals, custom, customs, puja, aarti, rangoli, mehndi, classical dance, Bharatanatyam, Kathak, yoga, ayurveda, folk]
+      indian festivals: [festival, Diwali, Deepavali, Holi, Navratri, Durga Puja, Ganesh Chaturthi, Pongal, Onam, Eid, Baisakhi, Vaisakhi, Makar Sankranti, Raksha Bandhan, Janmashtami, Dussehra, Christmas in India, Chhath]
+      indian heritage: [temple architecture, heritage, temple, temples, fort, palace, UNESCO, monument, architecture, stepwell, Hampi, Konark, Khajuraho, Taj Mahal, Ajanta, Ellora, handloom, craft]
+      indian history: [history, Mughal, Maratha, Chola, Maurya, Gupta, Vijayanagara, ancient India, Indus Valley, Harappa, empire, dynasty, independence, freedom struggle, colonial]
+      indian mythology: [mythology, Ramayana, Mahabharata, Krishna, Rama, Shiva, Vishnu, Ganesha, Hanuman, Durga, Purana, Puranas, Vedas, epic, legend, deity, gods]
+      indian culture: [India, Indian, Bharat, culture, cuisine, Sanskrit, music, raga, sari, saree, village, language, languages, diversity, Kerala, Rajasthan, Tamil, Bengal, Punjab]
+    audience:
+      description: viewers interested in Indian culture, diaspora audiences and travellers
+      languages: [en, hi]
+      signal_terms: [documentary, explained, history of, story of, significance, meaning, why we celebrate, origin, journey]
+    negative_keywords: [prank, roast, meme compilation, giveaway, controversy reaction, fight video]
+    campaigns:
+      - name: Festivals & Traditions
+        description: Videos explaining Indian festivals and traditional practices.
+        search_limit: 25
+        max_age_days: 180
+        keywords:
+          - significance of Indian festivals
+          - Indian traditions explained
+          - Diwali history and meaning
+      - name: Heritage & History
+        description: Heritage sites, history and mythology explainers.
+        search_limit: 20
+        max_age_days: 365
+        keywords:
+          - ancient Indian temple architecture
+          - Indian mythology stories explained
+          - history of Indian heritage sites

@@ -12,7 +12,7 @@ from streamlit.testing.v1 import AppTest  # noqa: E402
 from ytga.scheduler import run_pipeline  # noqa: E402
 
 APP = str(Path(__file__).resolve().parent.parent / "dashboard" / "app.py")
-PAGES = ["Overview", "Channel Management", "Video Discovery", "Comment Review", "Publishing", "Analytics",
+PAGES = ["Overview", "Channel Management", "Video Discovery", "Comment Review", "Publishing", "My Videos", "Analytics",
          "Competitor & Content", "Settings & API"]
 
 

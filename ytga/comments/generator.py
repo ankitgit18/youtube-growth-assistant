@@ -36,10 +36,12 @@ def tracking_url(channel_url: str | None, utm_campaign: str | None, video_id: st
 
 
 class CommentDraftService:
-    def __init__(self, db: Database, templates: TemplatesFile, llm: ClaudeCommentDrafter | None = None):
+    def __init__(self, db: Database, templates: TemplatesFile, llm: ClaudeCommentDrafter | None = None,
+                 linker=None):
         self.db = db
         self.gen = TemplateCommentGenerator(templates)
         self.llm = llm
+        self.linker = linker  # optional promotion.LinkSuggester for "My videos" suggestions
 
     # ----------------------------------------------------------------- API
     def draft_channel(self, slug: str, include_review: bool = True, limit: int | None = 25) -> dict[str, int]:
@@ -52,7 +54,9 @@ class CommentDraftService:
             q = (select(DiscoveredVideo).join(RelevanceScore)
                  .where(DiscoveredVideo.channel_id == ch.id, DiscoveredVideo.status == "scored",
                         RelevanceScore.classification.in_(classes), ~DiscoveredVideo.draft.has(),
-                        DiscoveredVideo.comments_enabled.is_(True), DiscoveredVideo.made_for_kids.is_(False))
+                        DiscoveredVideo.comments_enabled.is_(True), DiscoveredVideo.made_for_kids.is_(False),
+                        # never comment on our own uploads
+                        DiscoveredVideo.yt_channel_id != (ch.youtube_channel_id or ""))
                  .order_by(RelevanceScore.total.desc()))
             if limit:
                 q = q.limit(limit)
@@ -63,6 +67,8 @@ class CommentDraftService:
                 counts["created"] += 1
             else:
                 counts["skipped"] += 1
+        if self.linker is not None:
+            counts["own_video_links"] = self.linker.assign(slug)
         log.info("Drafting for %s: %s", slug, counts)
         return counts
 
@@ -114,6 +120,7 @@ class CommentDraftService:
                 s.add(d)
             d.suggested_text, d.edited_text, d.source, d.template_id = text, None, source, template_id
             d.grounding, d.status, d.resource_url = grounding, "pending_review", None
+            d.own_video_id, d.resource_note = None, None
             v.status = "drafted"
             s.flush()
             return d.id

@@ -29,6 +29,24 @@ class ReviewError(ValueError):
     pass
 
 
+def note_problems(note: str | None) -> list[str]:
+    """The short line shown before a link: no extra URLs, no subscribe/promo phrasing, short."""
+    import re
+
+    from ..comments.safety import PROMO_PATTERNS, URL_RE
+
+    if not note:
+        return []
+    out = []
+    if URL_RE.search(note):
+        out.append("link note must not contain a URL (the link is added on its own line)")
+    if len(note) > 250:
+        out.append("link note is too long (max 250 characters)")
+    if any(re.search(p, note, re.I) for p in PROMO_PATTERNS if "my channel" not in p and "on my channel" not in p):
+        out.append("link note contains promotional phrasing (e.g. 'subscribe')")
+    return out
+
+
 @dataclass
 class QueueItem:
     draft_id: int
@@ -48,6 +66,8 @@ class QueueItem:
     edited_text: str | None
     final_text: str
     resource_url: str | None
+    resource_note: str | None
+    own_video_id: int | None
     source: str
     status: str
     allow_links: bool
@@ -81,6 +101,7 @@ class ReviewService:
                     score=sc.total if sc else None, classification=sc.classification if sc else None,
                     rationale=(sc.rationale if sc else {}) or {}, suggested_text=d.suggested_text,
                     edited_text=d.edited_text, final_text=d.final_text, resource_url=d.resource_url,
+                    resource_note=d.resource_note, own_video_id=d.own_video_id,
                     source=d.source, status=d.status, allow_links=ch.allow_links, created_at=d.created_at))
             return out
 
@@ -111,7 +132,7 @@ class ReviewService:
         with self.db.session() as s:
             d = self._get(s, draft_id)
             if not url:
-                d.resource_url = None
+                d.resource_url, d.own_video_id, d.resource_note = None, None, None
                 self._log(s, d, "edit", "resource URL removed")
                 return
             ch = s.get(Channel, d.channel_id)
@@ -125,10 +146,64 @@ class ReviewService:
             p = urlparse(url.strip())
             if p.scheme != "https" or not p.netloc:
                 raise ReviewError("Resource URL must be a valid https URL.")
-            d.resource_url = url.strip()
+            d.resource_url, d.own_video_id = url.strip(), None
             if d.status == "approved":
                 d.status = "pending_review"
             self._log(s, d, "edit", f"resource URL set: {d.resource_url}")
+
+    def set_own_video(self, draft_id: int, own_video_id: int | None, note: str | None = None) -> None:
+        """Attach (or with ``None`` remove) one of our own videos as the link for this draft.
+        All link rules (channel allows links, highly relevant, weekly limits, one per creator) apply."""
+        from ..db.models import OwnVideo
+        from ..promotion.linker import LinkSuggester, build_note
+
+        with self.db.session() as s:
+            d = self._get(s, draft_id)
+            if d.status not in ("pending_review", "approved"):
+                raise ReviewError(f"Draft in status '{d.status}' cannot be changed")
+            if own_video_id is None:
+                d.own_video_id, d.resource_url, d.resource_note = None, None, None
+                self._log(s, d, "edit", "own-video link removed")
+            else:
+                allowed = {m.own_video_id for m in LinkSuggester(self.db).candidates(s, d)}
+                if own_video_id not in allowed:
+                    raise ReviewError("That video can't be linked here: links must be enabled for the channel, the "
+                                      "video highly relevant, the topics must match, and weekly/per-creator limits apply.")
+                ov = s.get(OwnVideo, own_video_id)
+                ch = s.get(Channel, d.channel_id)
+                d.own_video_id, d.resource_url = ov.id, ov.url
+                d.resource_note = (note or "").strip() or build_note(ch.template_set or "default", ov)
+                self._log(s, d, "edit", f"own-video link: {ov.url}")
+            if d.status == "approved":
+                d.status = "pending_review"
+
+    def link_options(self, draft_id: int) -> list[dict]:
+        """Our videos that may be linked from this draft (best match first)."""
+        from ..db.models import OwnVideo
+        from ..promotion.linker import LinkSuggester
+
+        with self.db.session() as s:
+            d = self._get(s, draft_id)
+            out = []
+            for m in LinkSuggester(self.db).candidates(s, d):
+                ov = s.get(OwnVideo, m.own_video_id)
+                out.append({"own_video_id": ov.id, "title": ov.title, "url": ov.url, "score": m.score,
+                            "shared": m.shared_terms})
+            if d.own_video_id and d.own_video_id not in {o["own_video_id"] for o in out}:
+                ov = s.get(OwnVideo, d.own_video_id)
+                if ov:
+                    out.insert(0, {"own_video_id": ov.id, "title": ov.title, "url": ov.url, "score": None, "shared": []})
+            return out
+
+    def set_resource_note(self, draft_id: int, note: str) -> None:
+        with self.db.session() as s:
+            d = self._get(s, draft_id)
+            if not d.resource_url:
+                raise ReviewError("This draft has no link")
+            d.resource_note = " ".join((note or "").split()) or None
+            if d.status == "approved":
+                d.status = "pending_review"
+            self._log(s, d, "edit", "link note edited")
 
     def approve(self, draft_id: int, notes: str = "") -> None:
         with self.db.session() as s:
@@ -136,6 +211,7 @@ class ReviewService:
             if d.status != "pending_review":
                 raise ReviewError(f"Only drafts pending review can be approved (status: {d.status})")
             problems = check_comment(d.final_text, self._source(s, d)).problems
+            problems += note_problems(d.resource_note)
             if problems:
                 raise ReviewError("Fix these issues before approving: " + "; ".join(problems))
             d.status = "approved"

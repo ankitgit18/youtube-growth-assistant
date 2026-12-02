@@ -12,6 +12,7 @@ Guards (all enforced here, not just in the UI):
 from __future__ import annotations
 
 import logging
+import math
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
@@ -26,6 +27,15 @@ from ..youtube.errors import PublishBlockedError, YouTubeError
 log = logging.getLogger(__name__)
 
 
+def compose_text(d: CommentDraft, allow_links: bool) -> str:
+    """Comment body, plus (when allowed) the optional note and link on their own lines."""
+    text = d.final_text
+    if d.resource_url and allow_links:
+        note = (d.resource_note or "").strip()
+        text += f"\n\n{note}\n{d.resource_url}" if note else f"\n\n{d.resource_url}"
+    return text
+
+
 @dataclass
 class PublishOutcome:
     draft_id: int
@@ -38,7 +48,7 @@ class PublishOutcome:
 
 class Publisher:
     def __init__(self, db: Database, client_factory, max_per_day: int = 10, min_interval_seconds: int = 180,
-                 verify_identity=None):
+                 verify_identity=None, max_link_share: float | None = 0.2):
         """``client_factory(channel) -> YouTubeClient`` must return an OAuth client acting as that channel.
         ``verify_identity(channel, client) -> youtube_channel_id`` checks the token belongs to the channel."""
         self.db = db
@@ -46,6 +56,7 @@ class Publisher:
         self.max_per_day = max_per_day
         self.min_interval = min_interval_seconds
         self.verify_identity = verify_identity
+        self.max_link_share = max_link_share
 
     # ------------------------------------------------------------ checks
     def preflight(self, draft_id: int) -> list[str]:
@@ -84,6 +95,19 @@ class Publisher:
             problems.append(f"please wait {wait}s before the next comment from this channel")
         if d.resource_url and not ch.allow_links:
             problems.append("draft has a resource URL but links are disabled for this channel")
+        if d.resource_url and self.max_link_share is not None:
+            week = utcnow() - timedelta(days=7)
+            pub_7d = s.scalar(select(func.count(PublishedComment.id)).where(
+                PublishedComment.channel_id == ch.id, PublishedComment.status == "published",
+                PublishedComment.published_at >= week)) or 0
+            links_7d = s.scalar(select(func.count(PublishedComment.id)).join(
+                CommentDraft, PublishedComment.draft_id == CommentDraft.id).where(
+                PublishedComment.channel_id == ch.id, PublishedComment.status == "published",
+                PublishedComment.published_at >= week, CommentDraft.resource_url.is_not(None))) or 0
+            allowed = max(1, math.floor(self.max_link_share * (pub_7d + 1)))
+            if links_7d >= allowed:
+                problems.append(f"link limit reached ({links_7d} of the last {pub_7d} published comments had links; "
+                                f"max {int(self.max_link_share * 100)}%) — remove the link or post comments without links first")
         return problems
 
     # ----------------------------------------------------------- publish
@@ -95,7 +119,7 @@ class Publisher:
             d = s.get(CommentDraft, draft_id)
             v = s.get(DiscoveredVideo, d.discovered_video_id)
             ch = s.get(Channel, d.channel_id)
-            text = d.final_text + (f"\n\n{d.resource_url}" if d.resource_url and ch.allow_links else "")
+            text = compose_text(d, ch.allow_links)
             row = s.scalar(select(PublishedComment).where(PublishedComment.draft_id == d.id))
             if row is None:
                 row = PublishedComment(draft_id=d.id, channel_id=ch.id, campaign_id=d.campaign_id, youtube_video_id=v.video_id)

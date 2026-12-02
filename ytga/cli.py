@@ -72,7 +72,10 @@ def cmd_auth(args) -> int:
     with app.db.session() as s:
         ch = ChannelService(s).require(args.channel)
     print(f"Authorizing '{ch.name}'. In the browser, sign in and choose the YouTube channel '{ch.name}'.")
-    app.oauth.authorize_interactive(ch.slug, port=args.port)
+    if args.manual:
+        app.oauth.authorize_manual(ch.slug)
+    else:
+        app.oauth.authorize_interactive(ch.slug, port=args.port, timeout_seconds=args.timeout)
     client = app.channel_client(ch)
     yt_id = app.verify_channel_identity(ch, client)
     with app.db.session() as s:
@@ -216,6 +219,38 @@ def cmd_insights(args) -> int:
     return 0
 
 
+def cmd_my_videos(args) -> int:
+    app = _app()
+    lib = app.own_videos()
+    if args.action == "sync":
+        _print(lib.sync_uploads(args.channel, max_items=args.max))
+    elif args.action == "add":
+        if not args.video:
+            print("Give the video URL: python -m ytga my-videos add <channel> --video <url> [--summary \"...\"]")
+            return 1
+        ov = lib.add(args.channel, args.video, args.summary)
+        print(f"Added: {ov.title}\n  summary: {ov.summary}")
+    elif args.action == "summary":
+        lib.update(args.channel, parse_id(args.video), summary=args.summary or "")
+        print("Summary updated")
+    elif args.action in ("disable", "enable"):
+        lib.update(args.channel, parse_id(args.video), enabled=args.action == "enable")
+        print(f"{args.action}d")
+    elif args.action == "suggest":
+        print(f"Added link suggestions to {app.linker().assign(args.channel)} pending drafts")
+    else:
+        counts = lib.link_counts(args.channel)
+        for v in lib.list(args.channel):
+            print(f"{'✓' if v.enabled else '✗'} {v.video_id}  linked {counts.get(v.id, 0)}x  {v.title}\n    {v.summary}")
+    return 0
+
+
+def parse_id(text: str | None) -> str:
+    from .promotion.library import parse_video_id
+
+    return parse_video_id(text or "")
+
+
 def cmd_quota(args) -> int:
     app = _app()
     q = app.quota
@@ -261,6 +296,9 @@ def build_parser() -> argparse.ArgumentParser:
     a = sub.add_parser("auth", help="authorize a channel with Google OAuth (opens a browser)")
     a.add_argument("channel")
     a.add_argument("--port", type=int, default=0)
+    a.add_argument("--timeout", type=int, default=300, help="seconds to wait for the browser sign-in")
+    a.add_argument("--manual", action="store_true",
+                   help="paste the redirected address instead of using a local listener (firewall/antivirus issues)")
     a.set_defaults(func=cmd_auth)
     w = sub.add_parser("whoami", help="show which YouTube channel a stored token belongs to")
     w.add_argument("channel")
@@ -319,6 +357,14 @@ def build_parser() -> argparse.ArgumentParser:
     ins.add_argument("--max-queries", type=int, default=6)
     ins.add_argument("--json", action="store_true")
     ins.set_defaults(func=cmd_insights)
+
+    mv = sub.add_parser("my-videos", help="your own videos that can be suggested as related links")
+    mv.add_argument("action", choices=["list", "sync", "add", "summary", "disable", "enable", "suggest"])
+    mv.add_argument("channel")
+    mv.add_argument("--video", help="video URL or ID (add/summary/disable/enable)")
+    mv.add_argument("--summary", help="one-line summary shown next to the link")
+    mv.add_argument("--max", type=int, default=50, help="how many recent uploads to sync")
+    mv.set_defaults(func=cmd_my_videos)
 
     sub.add_parser("quota", help="show today's API quota usage").set_defaults(func=cmd_quota)
     sub.add_parser("export-config", help="print DB channel config as YAML").set_defaults(func=cmd_export)

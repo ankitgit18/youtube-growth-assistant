@@ -29,6 +29,13 @@ def _int(value: str | None, default: int) -> int:
         return default
 
 
+def _float(value: str | None, default: float) -> float:
+    try:
+        return float(value) if value not in (None, "") else default
+    except ValueError:
+        return default
+
+
 def _path(value: str | None, default: str) -> Path:
     p = Path(value or default)
     return p if p.is_absolute() else PROJECT_ROOT / p
@@ -47,6 +54,8 @@ class Settings:
     quota_reserve_for_publishing: int
     max_comments_per_channel_per_day: int
     min_seconds_between_comments: int
+    max_link_share: float
+    max_links_per_own_video_per_week: int
     llm_enabled: bool
     llm_model: str
     llm_fallbacks: bool
@@ -88,6 +97,8 @@ def load_settings(env_file: str | Path | None = None) -> Settings:
         quota_reserve_for_publishing=_int(os.getenv("YTGA_QUOTA_RESERVE_FOR_PUBLISHING"), 1_000),
         max_comments_per_channel_per_day=_int(os.getenv("YTGA_MAX_COMMENTS_PER_CHANNEL_PER_DAY"), 10),
         min_seconds_between_comments=_int(os.getenv("YTGA_MIN_SECONDS_BETWEEN_COMMENTS"), 180),
+        max_link_share=_float(os.getenv("YTGA_MAX_LINK_SHARE"), 0.2),
+        max_links_per_own_video_per_week=_int(os.getenv("YTGA_MAX_LINKS_PER_OWN_VIDEO_PER_WEEK"), 3),
         llm_enabled=_bool(os.getenv("YTGA_LLM_ENABLED")),
         llm_model=os.getenv("YTGA_LLM_MODEL") or "claude-opus-5-5",
         llm_fallbacks=_bool(os.getenv("YTGA_LLM_FALLBACKS"), True),

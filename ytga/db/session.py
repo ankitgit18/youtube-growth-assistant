@@ -28,8 +28,27 @@ def make_engine(url: str) -> Engine:
     return engine
 
 
+# Columns added after the first release: (table, column, SQL type). create_all() only creates
+# missing tables, so existing databases get these via ALTER TABLE on start-up.
+_ADDED_COLUMNS = [
+    ("comment_drafts", "own_video_id", "INTEGER REFERENCES own_videos(id) ON DELETE SET NULL"),
+    ("comment_drafts", "resource_note", "TEXT"),
+]
+
+
 def init_db(engine: Engine) -> None:
     Base.metadata.create_all(engine)
+    _migrate(engine)
+
+
+def _migrate(engine: Engine) -> None:
+    from sqlalchemy import inspect, text
+
+    insp = inspect(engine)
+    with engine.begin() as conn:
+        for table, column, ddl in _ADDED_COLUMNS:
+            if table in insp.get_table_names() and column not in {c["name"] for c in insp.get_columns(table)}:
+                conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}"))
 
 
 class Database:

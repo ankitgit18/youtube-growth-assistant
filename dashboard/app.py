@@ -457,25 +457,106 @@ def page_review():
                                 st.rerun()
                     except (ReviewError, ValueError) as exc:
                         show_error(exc)
-                    with st.expander("Optional resource link"):
-                        if not it.allow_links:
-                            st.caption("Links are disabled for this channel. Enable *Allow optional resource links* in "
-                                       "Channel Management if sharing a resource is appropriate for your use case.")
-                        elif it.classification != "highly_relevant":
-                            st.caption("Links can only be attached to highly relevant videos.")
-                        else:
-                            url = st.text_input("Resource URL (https)", value=it.resource_url or "", key=f"url_{it.draft_id}")
-                            ok = st.checkbox("This link directly adds value to this discussion and is permitted here",
-                                             key=f"urlok_{it.draft_id}")
-                            st.caption("YouTube may hold comments containing links for review by the video owner.")
-                            if st.button("Save link", key=f"urlsave_{it.draft_id}"):
-                                try:
-                                    rs.set_resource_url(it.draft_id, url or None, confirm_relevant=ok)
-                                    st.success("Saved — re-approve the draft.")
-                                except ReviewError as exc:
-                                    show_error(exc)
+                    link_section(rs, it)
                 elif it.resource_url:
-                    st.caption(f"Link: {it.resource_url}")
+                    st.caption(f"{it.resource_note or ''} {it.resource_url}")
+
+
+def link_section(rs, it):
+    """Link to one of your own videos (suggested automatically, or chosen here)."""
+    label = "🔗 Link to your video — suggested" if it.own_video_id else "🔗 Link to your video"
+    with st.expander(label, expanded=bool(it.own_video_id)):
+        if not it.allow_links:
+            st.caption("Links are off for this channel. Turn on *Allow optional resource links* (Channel Management, "
+                       "and `allow_links: true` in channels.yaml) to get suggestions from **My Videos**.")
+            return
+        if it.classification != "highly_relevant":
+            st.caption("Links are only offered on highly relevant videos.")
+            return
+        options = rs.link_options(it.draft_id)
+        if not options and not it.own_video_id:
+            st.caption("None of your videos match this one closely enough (or this week's limits are reached). "
+                       "Add videos under **My Videos**.")
+            return
+        labels = ["No link"] + [f"{o['title']}" + (f"  · match {o['score']:.2f}" if o["score"] else "") for o in options]
+        ids = [None] + [o["own_video_id"] for o in options]
+        current = ids.index(it.own_video_id) if it.own_video_id in ids else 0
+        pick = st.selectbox("Your video", labels, index=current, key=f"ov_{it.draft_id}")
+        note = st.text_area("Line shown before the link", value=it.resource_note or "", key=f"note_{it.draft_id}", height=70,
+                             help="Keep it short and honest; the link goes on the next line.")
+        if it.resource_url:
+            st.caption(f"Link: {it.resource_url}")
+        if st.button("Save link", key=f"savelink_{it.draft_id}"):
+            try:
+                chosen = ids[labels.index(pick)]
+                if chosen != it.own_video_id or chosen is None:
+                    rs.set_own_video(it.draft_id, chosen, note if chosen else None)
+                elif note != (it.resource_note or ""):
+                    rs.set_resource_note(it.draft_id, note)
+                st.rerun()
+            except ReviewError as exc:
+                show_error(exc)
+        st.caption("Viewers see your comment, then this line and the link. YouTube sometimes holds comments with "
+                   "links for the creator to review.")
+
+
+def page_my_videos():
+    st.title("🎬 My Videos")
+    st.caption("Your own videos that can be suggested as a related link — only on highly relevant videos, at most "
+               f"{int(app.settings.max_link_share * 100)}% of a channel's comments per week, and each one needs your approval.")
+    ch = channel_picker("mv_channel", allow_all=False)
+    if not ch:
+        return
+    lib = app.own_videos()
+    if not ch.allow_links:
+        st.warning("Links are currently **off** for this channel. Set `allow_links: true` for it in "
+                   "`config/channels.yaml` and run `python -m ytga sync-channels` (or tick *Allow optional resource "
+                   "links* in Channel Management).")
+    c1, c2 = st.columns(2)
+    with c1:
+        st.markdown("**Import from your channel**")
+        n = st.number_input("Recent uploads to import", 5, 200, 50, step=5)
+        if st.button("🔄 Sync my uploads", disabled=not ch.youtube_channel_id,
+                     help=None if ch.youtube_channel_id else "Authorize the channel first so its ID is known"):
+            try:
+                st.success(f"{lib.sync_uploads(ch.slug, int(n))}")
+            except Exception as exc:
+                show_error(exc)
+        if not ch.youtube_channel_id:
+            st.caption(f"Channel ID unknown — run `python -m ytga auth {ch.slug}` first.")
+    with c2:
+        st.markdown("**Add one video**")
+        url = st.text_input("Video URL", key="mv_url")
+        summ = st.text_input("One-line summary (optional)", key="mv_summary")
+        if st.button("➕ Add video") and url.strip():
+            try:
+                ov = lib.add(ch.slug, url, summ or None)
+                st.success(f"Added {ov.title}")
+            except Exception as exc:
+                show_error(exc)
+
+    vids = lib.list(ch.slug)
+    if not vids:
+        st.info("No videos yet.")
+        return
+    counts = lib.link_counts(ch.slug)
+    df = pd.DataFrame([{"video_id": v.video_id, "Use": v.enabled, "Title": v.title, "Summary shown with link": v.summary,
+                        "Linked in drafts": counts.get(v.id, 0), "Views": v.view_count, "URL": v.url} for v in vids])
+    st.markdown("**Your library** — edit summaries, untick videos you never want suggested, then save.")
+    edited = st.data_editor(df, hide_index=True, use_container_width=True, key="mv_editor",
+                            disabled=["video_id", "Title", "Linked in drafts", "Views", "URL"],
+                            column_config={"URL": st.column_config.LinkColumn(display_text="▶ open"),
+                                           "video_id": None})
+    if st.button("💾 Save changes", type="primary"):
+        try:
+            for (_, old), (_, new) in zip(df.iterrows(), edited.iterrows()):
+                if old["Summary shown with link"] != new["Summary shown with link"] or old["Use"] != new["Use"]:
+                    lib.update(ch.slug, old["video_id"], summary=new["Summary shown with link"], enabled=bool(new["Use"]))
+            st.success("Saved")
+        except Exception as exc:
+            show_error(exc)
+    if st.button("✨ Suggest links on pending drafts now"):
+        st.success(f"Added suggestions to {app.linker().assign(ch.slug)} drafts — see Comment Review.")
 
 
 def page_publishing():
@@ -658,6 +739,7 @@ PAGES = {
     "Video Discovery": page_discovery,
     "Comment Review": page_review,
     "Publishing": page_publishing,
+    "My Videos": page_my_videos,
     "Analytics": page_analytics,
     "Competitor & Content": page_insights,
     "Settings & API": page_settings,

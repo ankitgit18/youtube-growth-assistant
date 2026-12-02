@@ -105,12 +105,7 @@ class OAuthManager:
         self.store = store
         self.scopes = scopes or SCOPES
 
-    def authorize_interactive(self, slug: str, port: int = 0):
-        """Run the browser-based consent flow and store the token for ``slug``.
-
-        When the Google account manages several channels (brand accounts),
-        pick the right channel on Google's consent screen.
-        """
+    def _flow(self):
         from google_auth_oauthlib.flow import InstalledAppFlow
 
         if not self.client_secrets.exists():
@@ -119,9 +114,62 @@ class OAuthManager:
                 "Download it from Google Cloud Console (see docs/GOOGLE_CLOUD_SETUP.md).",
                 code="missingClientSecrets",
             )
-        flow = InstalledAppFlow.from_client_secrets_file(str(self.client_secrets), self.scopes)
-        creds = flow.run_local_server(port=port, prompt="consent", access_type="offline",
-                                      authorization_prompt_message="Opening browser for Google sign-in: {url}")
+        return InstalledAppFlow.from_client_secrets_file(str(self.client_secrets), self.scopes)
+
+    def authorize_interactive(self, slug: str, port: int = 0, timeout_seconds: int = 300,
+                              open_browser: bool = True):
+        """Run the browser-based consent flow and store the token for ``slug``.
+
+        Uses its own localhost listener instead of ``run_local_server``: browsers
+        (Chrome/Edge) often open an empty "pre-connection" to localhost, which
+        makes the library's single-request listener give up with a timeout.
+        This listener ignores such connections and waits for the real redirect.
+        When the Google account manages several channels (brand accounts),
+        pick the right channel on Google's consent screen.
+        """
+        import webbrowser
+
+        flow = self._flow()
+        server, app = _start_listener(port)
+        try:
+            flow.redirect_uri = f"http://localhost:{server.server_port}/"
+            auth_url, _ = flow.authorization_url(prompt="consent", access_type="offline")
+            print("\nOpen this URL in your browser if it does not open automatically:\n" + auth_url + "\n", flush=True)
+            if open_browser:
+                webbrowser.open(auth_url, new=1, autoraise=True)
+            response_uri = _wait_for_redirect(server, app, timeout_seconds)
+        finally:
+            server.server_close()
+        return self._finish(slug, flow, response_uri)
+
+    def authorize_manual(self, slug: str, input_fn=input):
+        """Fallback when the localhost redirect cannot reach this program (firewall,
+        antivirus, remote desktop). After consent the browser shows "This site can't
+        be reached" — copy the full address from the address bar and paste it here."""
+        flow = self._flow()
+        flow.redirect_uri = "http://localhost:8765/"
+        auth_url, _ = flow.authorization_url(prompt="consent", access_type="offline")
+        print("\n1. Open this URL in your browser and sign in:\n\n" + auth_url)
+        print("\n2. After you click Allow/Continue, the browser shows an error page such as")
+        print("   \"This site can't be reached\". That is expected.")
+        response_uri = input_fn("3. Copy the FULL address from the address bar and paste it here: ").strip()
+        return self._finish(slug, flow, response_uri)
+
+    def _finish(self, slug: str, flow, response_uri: str):
+        from urllib.parse import parse_qs, urlparse
+
+        params = parse_qs(urlparse(response_uri).query)
+        if "error" in params:
+            err = params["error"][0]
+            hint = (" Make sure this Google account is listed under Test users on the OAuth consent screen."
+                    if err == "access_denied" else "")
+            raise AuthRequiredError(f"Google sign-in was not completed: {err}.{hint}", code=err)
+        if "code" not in params:
+            raise AuthRequiredError("The pasted address does not contain an authorization code "
+                                    "(it should contain '?state=...&code=...').", code="noCode")
+        # oauthlib insists on https for the response URL; the redirect was to localhost over http.
+        flow.fetch_token(authorization_response=response_uri.replace("http://", "https://", 1))
+        creds = flow.credentials
         self.store.save(slug, creds.to_json())
         log.info("Stored OAuth token for channel %s", slug)
         return creds
@@ -162,3 +210,55 @@ class OAuthManager:
 
     def revoke_local(self, slug: str) -> None:
         self.store.delete(slug)
+
+
+# --------------------------------------------------------------------------- #
+# Local redirect listener
+# --------------------------------------------------------------------------- #
+class _RedirectApp:
+    def __init__(self):
+        self.uri: str | None = None
+
+    def __call__(self, environ, start_response):
+        from wsgiref.util import request_uri
+
+        uri = request_uri(environ)
+        if "code=" in uri or "error=" in uri:
+            self.uri = uri
+            body = b"<h2>Sign-in complete.</h2><p>You can close this tab and return to the terminal.</p>"
+        else:  # favicon or stray request: keep waiting
+            body = b"Waiting for Google sign-in..."
+        start_response("200 OK", [("Content-Type", "text/html; charset=utf-8")])
+        return [body]
+
+
+def _start_listener(port: int):
+    from wsgiref.simple_server import WSGIRequestHandler, WSGIServer, make_server
+
+    class _QuietHandler(WSGIRequestHandler):
+        timeout = 5  # drop idle pre-connections instead of blocking on them
+
+        def log_message(self, *args):  # keep the terminal clean
+            pass
+
+    class _TolerantServer(WSGIServer):
+        def handle_error(self, request, client_address):  # empty/aborted connections are normal here
+            log.debug("Ignored incomplete connection from %s", client_address)
+
+    app = _RedirectApp()
+    server = make_server("localhost", port, app, server_class=_TolerantServer, handler_class=_QuietHandler)
+    server.timeout = 1
+    return server, app
+
+
+def _wait_for_redirect(server, app: _RedirectApp, timeout_seconds: int) -> str:
+    import time
+
+    deadline = time.monotonic() + timeout_seconds
+    while app.uri is None:
+        if time.monotonic() > deadline:
+            raise AuthRequiredError(
+                f"No response from Google sign-in within {timeout_seconds}s. Retry, or use: "
+                "python -m ytga auth <slug> --manual", code="authTimeout")
+        server.handle_request()
+    return app.uri

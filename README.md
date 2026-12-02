@@ -247,6 +247,34 @@ and channel authorisation. Each comment needs its own confirmation and publish c
 `quotaExceeded`, `forbidden`, `channelMismatch`) are shown as they come back. **Refresh engagement metrics** saves
 a daily snapshot of likes and replies, and marks comments that YouTube has hidden or removed.
 
+## My videos: suggesting your own videos
+
+Each channel has a library of **your own videos** with a one-line summary. When a discovered video is
+*highly relevant* and closely matches one of yours, the draft suggests it. Viewers then see your comment, a short
+line, and the link:
+
+```
+The part about Rama adds a lot of depth to understanding Diwali. Are there regional ways of celebrating…
+
+If you'd like to explore this further, our channel has a video on it: “Diwali traditions across India” (…)
+https://www.youtube.com/watch?v=…
+```
+
+Setup:
+1. Set `allow_links: true` for the channel in `config/channels.yaml`, then run `python -m ytga sync-channels`.
+2. On the **My Videos** page, click **Sync my uploads** (about 3 quota units), or add videos by URL, and edit the
+   summaries. CLI: `python -m ytga my-videos sync culture-of-india`.
+3. Run discovery as usual. On **Comment Review**, each suggestion appears under "🔗 Link to your video", where you
+   can keep it, pick another video, edit the line or remove it.
+
+Limits, enforced in code to keep the channel clear of spam filters:
+* only on *highly relevant* videos, and only when one of your videos shares the topic (concept match + text similarity)
+* at most `YTGA_MAX_LINK_SHARE` (default 20 %) of a channel's comments in a 7-day window carry a link, checked when
+  drafting and again when publishing
+* the same video of yours at most `YTGA_MAX_LINKS_PER_OWN_VIDEO_PER_WEEK` times per week (default 3), and never
+  twice on the same creator's videos
+* never on your own uploads; links never go inside the comment body
+
 ## Competitor & content discovery
 
 `python -m ytga insights <slug>` or the **Competitor & Content** page. This module is independent of commenting.
@@ -272,6 +300,7 @@ Reports are stored in `insight_reports`. Cost: about 100 units per query plus a 
 | Channel Management | add / edit / disable channels; topics, concept vocabulary, tone, audience, negative keywords; campaigns & keywords; per-channel OAuth; YAML sync/export |
 | Video Discovery | run discovery with a quota estimate, ad-hoc keyword search, filter by channel / class / score / text, sort, open videos, score breakdown chart, create a draft |
 | Comment Review | the review queue described above, by status and channel |
+| My Videos | your own videos per channel, editable summaries, sync from YouTube, add by URL |
 | Publishing | pre-flight checks, one-by-one publishing with confirmation, publication status & API errors, engagement refresh |
 | Analytics | discovery statistics & daily volume, relevance distribution & component averages, campaign and keyword performance, content opportunities |
 | Competitor & Content | run and browse insight reports |
@@ -291,6 +320,7 @@ python -m ytga queue [--status pending_review|approved|…] [--channel S]
 python -m ytga review approve|reject|reopen|edit <draft_id> [--text "…"] [--notes "…"]
 python -m ytga publish <draft_id>                                    # one draft, asks for confirmation
 python -m ytga metrics [--channel S]
+python -m ytga my-videos list|sync|add|summary|enable|disable|suggest <slug> [--video URL] [--summary "…"]
 python -m ytga insights <slug> [--window-days 90] [--max-queries 6] [--json]
 python -m ytga quota
 python -m ytga dashboard
@@ -327,7 +357,7 @@ python -m ytga dashboard
 python -m pytest -q
 ```
 
-The 83 tests run offline against an in-memory fake of the YouTube API and a temporary SQLite database. They are
+The 106 tests run offline against an in-memory fake of the YouTube API and a temporary SQLite database. They are
 organised by development phase:
 
 | File | Covers |
@@ -336,4 +366,6 @@ organised by development phase:
 | `test_phase2_relevance.py` | scoring weights & bounds, semantic matching beyond keywords, channel-specific classification, negative keywords, language, freshness, clickbait, near-duplicates |
 | `test_phase3_comments.py` | safety rules, grounded context, tone sets, non-repetition, Claude drafter (mocked: success, unsafe output, refusal, skip), review state machine & audit, link rules |
 | `test_phase4_publish_analytics.py` | publishing guards (approval, no double post, cap, spacing, wrong token, disabled comments), no auto-retry, metrics, analytics, insights, pipeline/scheduler never publish |
+| `test_my_videos.py` | URL parsing, upload sync, own-video-only rule, matching, link share & weekly caps, review controls, publish text, DB migration |
+| `test_oauth_flow.py` | sign-in listener survives browser pre-connections, manual mode, access-denied hint |
 | `test_dashboard.py` | every dashboard page renders on a seeded DB; approve action through the UI |

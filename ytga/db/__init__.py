@@ -10,6 +10,7 @@ from .models import (  # noqa: F401
     EngagementMetric,
     InsightReport,
     Keyword,
+    OwnVideo,
     PublishedComment,
     RelevanceScore,
 )

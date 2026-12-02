@@ -179,6 +179,9 @@ class CommentDraft(Base):
     suggested_text: Mapped[str] = mapped_column(Text, nullable=False)
     edited_text: Mapped[str | None] = mapped_column(Text)
     resource_url: Mapped[str | None] = mapped_column(String(500))
+    # When the link points to one of our own videos: which one, and the short line shown before the URL.
+    own_video_id: Mapped[int | None] = mapped_column(ForeignKey("own_videos.id", ondelete="SET NULL"))
+    resource_note: Mapped[str | None] = mapped_column(Text)
     source: Mapped[str] = mapped_column(String(20), default="template")  # template|llm|manual
     template_id: Mapped[str | None] = mapped_column(String(64))
     grounding: Mapped[dict] = mapped_column(JSON, default=dict)
@@ -194,6 +197,27 @@ class CommentDraft(Base):
     @property
     def final_text(self) -> str:
         return (self.edited_text or self.suggested_text).strip()
+
+
+class OwnVideo(Base):
+    """A video from one of OUR channels that may be suggested as a related resource."""
+
+    __tablename__ = "own_videos"
+    __table_args__ = (UniqueConstraint("channel_id", "video_id", name="uq_own_video_per_channel"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    channel_id: Mapped[int] = mapped_column(ForeignKey("channels.id", ondelete="CASCADE"), nullable=False)
+    video_id: Mapped[str] = mapped_column(String(32), nullable=False)
+    title: Mapped[str] = mapped_column(String(500), nullable=False)
+    summary: Mapped[str] = mapped_column(Text, default="")        # one line written/edited by you
+    description: Mapped[str] = mapped_column(Text, default="")
+    tags: Mapped[list] = mapped_column(JSON, default=list)
+    url: Mapped[str] = mapped_column(String(300), nullable=False)
+    published_at: Mapped[datetime | None] = mapped_column(DateTime)
+    view_count: Mapped[int | None] = mapped_column(Integer)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)
 
 
 class Approval(Base):

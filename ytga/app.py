@@ -81,7 +81,7 @@ class AppContext:
                 llm = ClaudeCommentDrafter(self.settings.llm_model, self.settings.llm_fallbacks)
             except Exception as exc:  # missing package / credentials: fall back to templates
                 log.warning("LLM drafting unavailable (%s); using templates", exc)
-        return CommentDraftService(self.db, load_templates(self.settings.templates_file), llm)
+        return CommentDraftService(self.db, load_templates(self.settings.templates_file), llm, linker=self.linker())
 
     def review(self, reviewer: str = "local-user"):
         from .workflow.review import ReviewService
@@ -92,7 +92,18 @@ class AppContext:
         from .workflow.publisher import Publisher
 
         return Publisher(self.db, self.channel_client, self.settings.max_comments_per_channel_per_day,
-                         self.settings.min_seconds_between_comments, verify_identity=self.verify_channel_identity)
+                         self.settings.min_seconds_between_comments, verify_identity=self.verify_channel_identity,
+                         max_link_share=self.settings.max_link_share)
+
+    def own_videos(self):
+        from .promotion.library import OwnVideoService
+
+        return OwnVideoService(self.db, self.discovery_client)
+
+    def linker(self):
+        from .promotion.linker import LinkSuggester
+
+        return LinkSuggester(self.db, self.settings.max_link_share, self.settings.max_links_per_own_video_per_week)
 
     def insights(self):
         from .insights.service import ContentInsightsService
